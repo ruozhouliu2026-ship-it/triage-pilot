@@ -1,0 +1,154 @@
+modules:
+  rovo:agent:
+    - key: triage-pilot-agent
+      name: TriagePilot
+      description: A Jira triage agent that finds duplicate issues, scores triage priority, and reports backlog health. All analysis is deterministic — no Forge LLM calls.
+      icon: resource:agent-prompt;icon.svg
+      prompt: resource:agent-prompt;agent.md
+      conversationStarters:
+        - Triage this issue
+        - Find duplicates of this issue
+        - How healthy is our backlog?
+      actions:
+        - find-duplicates
+        - triage-issue
+        - backlog-health
+        - apply-triage
+      skills:
+        - triage-skill
+  rovo:skill:
+    - key: triage-skill
+      source:
+        dir: skills/triage-skill
+      dependencies:
+        tools:
+          - find-duplicates
+          - triage-issue
+          - backlog-health
+  action:
+    - key: find-duplicates
+      name: Find duplicate issues
+      function: findDuplicates
+      actionVerb: GET
+      description: >
+        Find Jira issues that are likely duplicates of a given issue or free text,
+        ranked by text similarity (TF-IDF cosine). Returns the top matches with
+        similarity scores and the terms they share.
+      inputs:
+        issue_key:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key to find duplicates for, e.g. PROJ-123. Provide either this or text.
+        text:
+          title: Issue text
+          type: string
+          required: false
+          description: Free text (a summary or description) to find duplicates for.
+        project_key:
+          title: Project key
+          type: string
+          required: false
+          description: Limit the duplicate search to this Jira project.
+        max_results:
+          title: Max results
+          type: integer
+          required: false
+          description: Maximum number of duplicates to return (default 5, max 10).
+    - key: triage-issue
+      name: Triage a Jira issue
+      function: triageIssue
+      actionVerb: GET
+      description: >
+        Analyse a Jira issue and return a triage verdict: recommended priority,
+        confidence, the reasons behind it, missing information, suggested labels
+        and risk flags (stale, unassigned, overloaded assignee).
+      inputs:
+        issue_key:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key to triage, e.g. PROJ-123.
+    - key: backlog-health
+      name: Backlog health report
+      function: backlogHealth
+      actionVerb: GET
+      description: >
+        Scan a Jira project's open backlog and report stale, unassigned,
+        undescribed and likely-duplicate issues, plus per-assignee load.
+      inputs:
+        project_key:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key to scan, e.g. PROJ.
+        max_issues:
+          title: Max issues
+          type: integer
+          required: false
+          description: Maximum number of open issues to scan (default 100, max 100).
+    - key: apply-triage
+      name: Apply triage decision
+      function: applyTriage
+      actionVerb: UPDATE
+      description: >
+        Apply a triage decision to a Jira issue: set priority, add labels and
+        leave a comment summarising the triage. Only call after the user has
+        confirmed the exact changes.
+      inputs:
+        issue_key:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key to update, e.g. PROJ-123.
+        priority:
+          title: Priority
+          type: string
+          required: false
+          description: "Priority to set. One of: Highest, High, Medium, Low, Lowest."
+        labels:
+          title: Labels
+          type: string
+          required: false
+          description: Comma-separated labels to add, e.g. bug,needs-info.
+        comment:
+          title: Comment
+          type: string
+          required: false
+          description: Comment to leave on the issue summarising the triage.
+  jira:issuePanel:
+    - key: triage-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: TriagePilot
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  function:
+    - key: findDuplicates
+      handler: index.findDuplicates
+    - key: triageIssue
+      handler: index.triageIssue
+    - key: backlogHealth
+      handler: index.backlogHealth
+    - key: applyTriage
+      handler: index.applyTriage
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: agent-prompt
+    path: prompts
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  # Placeholder app id. Run `forge register` after login and replace this line
+  # with the id Forge assigns; `forge deploy` will then target the registered app.
+  id: ari:cloud:ecosystem::app/ad2d3386-87c2-452e-83b4-373c0530440a
