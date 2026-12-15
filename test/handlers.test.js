@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { findDuplicates, triageIssue, backlogHealth, applyTriage, getPanelTriage, handler } from '../src/index.js';
+import { getAssigneeOpenCount } from '../src/jira.js';
 import { RAW_ISSUES, ALL_RAW_ISSUES, PRIORITIES } from '../test-support/fixtures.js';
 
 // Minimal fake for api.asUser(): answers requestJira calls from fixture data
@@ -13,7 +14,7 @@ function makeFakeClient() {
       // @forge/api `route` returns { value_: '...' }, not a plain string.
       const u = typeof url === 'string' ? url : (url?.value_ ?? url?.path ?? String(url));
       const method = options.method || 'GET';
-      calls.push({ url: u, method });
+      calls.push({ url: u, method, body: options.body });
       const ok = (status, body) => ({
         ok: status >= 200 && status < 300,
         status,
@@ -23,12 +24,18 @@ function makeFakeClient() {
       if (u.includes('/rest/api/3/priority')) {
         return ok(200, PRIORITIES);
       }
+      if (u.includes('/rest/api/3/search/approximate-count')) {
+        // Real shape: POST { jql } -> { count }. No `total` anywhere.
+        const { jql } = JSON.parse(options.body || '{}');
+        if (!/assignee = "/.test(jql || '')) return ok(400, { errorMessages: ['bad jql'] });
+        return ok(200, { count: 22 });
+      }
       if (u.includes('/rest/api/3/search/jql')) {
-        if (u.includes('maxResults=0')) return ok(200, { total: 22, issues: [] });
         const exclude = /key%20!%3D%20([A-Z]+-\d+)/.exec(u);
         const excludedKey = exclude ? decodeURIComponent(exclude[1]) : null;
         const issues = ALL_RAW_ISSUES.filter((i) => i.key !== excludedKey);
-        return ok(200, { total: issues.length, issues });
+        // Enhanced search shape: issues + isLast/nextPageToken, never `total`.
+        return ok(200, { issues, isLast: true });
       }
       const commentMatch = /\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment/.exec(u);
       if (commentMatch && method === 'POST') {
@@ -148,5 +155,77 @@ describe('issue-panel data (getPanelTriage)', () => {
 
   it('exports a resolver handler function', () => {
     assert.equal(typeof handler, 'function');
+  });
+});
+
+describe('assignee open count (approximate-count regression)', () => {
+  it('reads { count } from POST /search/approximate-count, not search total', async () => {
+    const client = makeFakeClient();
+    const count = await getAssigneeOpenCount(client, 'alice-123');
+    assert.equal(count, 22);
+    const call = client.calls.find((c) => c.url.includes('/search/approximate-count'));
+    assert.ok(call, 'expected an approximate-count call');
+    assert.equal(call.method, 'POST');
+    assert.match(JSON.parse(call.body).jql, /assignee = "alice-123" AND statusCategory != Done/);
+    // The old broken path (maxResults=0 search reading data.total) is gone.
+    assert.ok(!client.calls.some((c) => c.url.includes('maxResults=0')));
+  });
+});
+
+describe('key validation (JQL injection guard)', () => {
+  it('rejects a project_key containing JQL before any request', async () => {
+    const client = makeFakeClient();
+    await assert.rejects(
+      () => backlogHealth({ project_key: 'PROJ OR project = SECRET' }, { client }),
+      /Invalid project_key/,
+    );
+    assert.equal(client.calls.length, 0);
+  });
+
+  it('rejects a quoted project_key in findDuplicates', async () => {
+    const client = makeFakeClient();
+    await assert.rejects(
+      () => findDuplicates({ text: 'login crash', project_key: 'PROJ" OR "1"="1' }, { client }),
+      /Invalid project_key/,
+    );
+    assert.equal(client.calls.length, 0);
+  });
+
+  it('rejects an issue_key containing JQL operators', async () => {
+    const client = makeFakeClient();
+    await assert.rejects(
+      () => triageIssue({ issue_key: 'PROJ-101 OR statusCategory = Done' }, { client }),
+      /Invalid issue_key/,
+    );
+    assert.equal(client.calls.length, 0);
+  });
+
+  it('rejects a project-only key where an issue_key is required', async () => {
+    const client = makeFakeClient();
+    await assert.rejects(
+      () => applyTriage({ issue_key: 'PROJ', labels: 'bug' }, { client }),
+      /Invalid issue_key/,
+    );
+    assert.equal(client.calls.length, 0);
+  });
+
+  it('still accepts lowercase keys by normalizing them', async () => {
+    const client = makeFakeClient();
+    const verdict = await triageIssue({ issue_key: 'proj-101' }, { client });
+    assert.equal(verdict.issue, 'PROJ-101');
+    const report = await backlogHealth({ project_key: 'proj' }, { client });
+    assert.equal(report.project, 'PROJ');
+  });
+});
+
+describe('applyTriage labelsAdded reporting', () => {
+  it('reports only labels that were actually new', async () => {
+    const client = makeFakeClient();
+    // PROJ-101 already carries the `bug` label in the fixtures.
+    const result = await applyTriage(
+      { issue_key: 'PROJ-101', labels: 'bug, needs-info' },
+      { client },
+    );
+    assert.deepEqual(result.labelsAdded, ['needs-info']);
   });
 });

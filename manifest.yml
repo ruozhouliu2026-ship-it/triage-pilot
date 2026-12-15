@@ -2,7 +2,9 @@ modules:
   rovo:agent:
     - key: triage-pilot-agent
       name: TriagePilot
-      description: A Jira triage agent that finds duplicate issues, scores triage priority, and reports backlog health. All analysis is deterministic — no Forge LLM calls.
+      description: A Jira triage agent that finds duplicate issues, scores triage
+        priority, and reports backlog health. All analysis is deterministic — no
+        Forge LLM calls.
       icon: resource:agent-prompt;icon.svg
       prompt: resource:agent-prompt;agent.md
       conversationStarters:
@@ -31,15 +33,16 @@ modules:
       function: findDuplicates
       actionVerb: GET
       description: >
-        Find Jira issues that are likely duplicates of a given issue or free text,
-        ranked by text similarity (TF-IDF cosine). Returns the top matches with
-        similarity scores and the terms they share.
+        Find Jira issues that are likely duplicates of a given issue or free
+        text, ranked by text similarity (TF-IDF cosine). Returns the top matches
+        with similarity scores and the terms they share.
       inputs:
         issue_key:
           title: Issue key
           type: string
           required: false
-          description: The Jira issue key to find duplicates for, e.g. PROJ-123. Provide either this or text.
+          description: The Jira issue key to find duplicates for, e.g. PROJ-123. Provide
+            either this or text.
         text:
           title: Issue text
           type: string
@@ -145,10 +148,16 @@ permissions:
     - read:jira-work
     - write:jira-work
 app:
+  rovo:
+    tag: triage
+    description: Jira backlog triage - duplicates, priority scoring, backlog health.
+    keywords:
+      - jira
+      - triage
+      - duplicates
+      - backlog
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  # Placeholder app id. Run `forge register` after login and replace this line
-  # with the id Forge assigns; `forge deploy` will then target the registered app.
-  id: ari:cloud:ecosystem::app/ad2d3386-87c2-452e-83b4-373c0530440a
+  id: ari:cloud:ecosystem::app/bf914129-9537-4e41-aa05-e97c02b5cf51

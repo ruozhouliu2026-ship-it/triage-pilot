@@ -58,12 +58,20 @@ export async function searchIssues(client, jql, { fields = DEFAULT_FIELDS, maxRe
 }
 
 // Count of open issues assigned to an account id (for workload signals).
+// The enhanced JQL search (/search/jql) returns no `total` — it paginates
+// with nextPageToken — so counts come from the dedicated approximate-count
+// endpoint: POST /rest/api/3/search/approximate-count { jql } -> { count }.
 export async function getAssigneeOpenCount(client, accountId) {
-  const res = await client.requestJira(
-    route`/rest/api/3/search/jql?jql=${`assignee = "${accountId}" AND statusCategory != Done`}&maxResults=${0}`,
-  );
+  const escaped = String(accountId).replace(/["\\]/g, '\\$&');
+  const res = await client.requestJira(route`/rest/api/3/search/approximate-count`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jql: `assignee = "${escaped}" AND statusCategory != Done`,
+    }),
+  });
   const data = await checkResponse(res, 'assignee workload');
-  return data.total ?? 0;
+  return data.count ?? 0;
 }
 
 export async function getPriorities(client) {
@@ -94,7 +102,9 @@ export async function applyTriage(client, issueKey, { priorityName, labels = [],
     const current = await getIssue(client, issueKey);
     const merged = [...new Set([...(current.labels || []), ...labels])];
     fields.labels = merged;
-    applied.labelsAdded = labels;
+    applied.labelsAdded = [...new Set(labels)].filter(
+      (l) => !(current.labels || []).includes(l),
+    );
   }
   if (Object.keys(fields).length > 0) {
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {

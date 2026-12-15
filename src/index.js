@@ -22,15 +22,27 @@ import {
 
 const MAX_CANDIDATES = 50;
 
+// Keys are interpolated into JQL, so only accept the canonical key shapes:
+// project keys like PROJ / PROJ_2, issue keys like PROJ-123. Anything else
+// (spaces, quotes, JQL operators) is rejected before it can reach a query.
+const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]*$/;
+const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/;
+
 function requireIssueKey(payload) {
   const key = String(payload?.issue_key || '').trim().toUpperCase();
   if (!key) throw new Error('Provide an issue_key, e.g. PROJ-123.');
+  if (!ISSUE_KEY_RE.test(key)) {
+    throw new Error(`Invalid issue_key "${key}": expected a key like PROJ-123.`);
+  }
   return key;
 }
 
 function requireProjectKey(payload) {
   const key = String(payload?.project_key || '').trim().toUpperCase();
   if (!key) throw new Error('Provide a project_key, e.g. PROJ.');
+  if (!PROJECT_KEY_RE.test(key)) {
+    throw new Error(`Invalid project_key "${key}": expected a key like PROJ.`);
+  }
   return key;
 }
 
@@ -48,8 +60,8 @@ export async function findDuplicates(payload, deps = {}) {
   const client = deps.client || defaultClient();
   const issueKey = payload?.issue_key ? requireIssueKey(payload) : null;
   const text = String(payload?.text || '').trim();
-  const projectKey = payload?.project_key
-    ? String(payload.project_key).trim().toUpperCase()
+  const projectKey = String(payload?.project_key || '').trim()
+    ? requireProjectKey(payload)
     : null;
   const maxResults = clampInt(payload?.max_results, 5, 1, 10);
   if (!issueKey && !text) {
@@ -69,7 +81,8 @@ export async function findDuplicates(payload, deps = {}) {
     };
   }
 
-  const project = projectKey || (target.key.includes('-') ? target.key.split('-')[0] : null);
+  const derived = target.key.includes('-') ? target.key.split('-')[0] : null;
+  const project = projectKey || (derived && PROJECT_KEY_RE.test(derived) ? derived : null);
   const baseClauses = ['statusCategory != Done'];
   if (project) baseClauses.push(`project = ${project}`);
   if (issueKey) baseClauses.push(`key != ${issueKey}`);
@@ -150,7 +163,8 @@ export async function applyTriage(payload, deps = {}) {
 
 // Issue-panel data: same verdict + top duplicates for the open issue.
 // Exported separately so tests can inject a fake client.
-export async function getPanelTriage(client, issueKey) {
+export async function getPanelTriage(client, rawIssueKey) {
+  const issueKey = requireIssueKey({ issue_key: rawIssueKey });
   const issue = await getIssue(client, issueKey);
   let assigneeOpenCount = null;
   if (issue.assignee?.accountId) {

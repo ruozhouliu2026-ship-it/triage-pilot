@@ -51,7 +51,7 @@ src/
   jira.js                     # Jira REST client (search, get, update, comment)
   triage.js                   # pure logic: similarity, scoring, health
   frontend/index.jsx          # issue panel UI (UI Kit 2, @forge/react)
-test/                         # node:test suites (24 tests)
+test/                         # node:test suites (31 tests)
 test-support/fixtures.js      # fixture Jira issues
 docs/
   DEVPOST.md                  # submission text (title, description, category)
@@ -63,14 +63,28 @@ docs/
 
 ```bash
 npm install
-npm test        # 24 tests, all passing — pure logic + handlers with a fake Jira client
+npm test        # 31 tests, all passing — pure logic + handlers with a fake Jira client
 ```
 
-`forge lint` / `forge deploy` / `forge install` need an Atlassian login
-(see `docs/SETUP.md`) — they could not be run while building. The manifest was
-validated offline instead: YAML parses, every module cross-reference resolves
-(agent → actions/skills, skill → tools, panel → resource/resolver), and both
-the backend and the frontend bundle cleanly with esbuild.
+## Install it on your Jira site
+
+TriagePilot is deployed and installed on the demo site
+<https://ruofanliu2026.atlassian.net> (Jira, development environment).
+To run it on your own site:
+
+```bash
+npm install -g @forge/cli
+forge login                 # Atlassian email + Forge API token
+cd triage-pilot
+npm install
+forge deploy                # development environment
+forge install --site <your-site>.atlassian.net --product jira
+```
+
+Then in Jira: open **Rovo Chat** → agent selector → **TriagePilot** → Enable,
+and ask e.g. "Triage PROJ-123". Or open any issue and click the
+**TriagePilot** panel button. No configuration, API keys or payment needed —
+the only scopes are `read:jira-work` and `write:jira-work`.
 
 ## Cost
 
@@ -80,5 +94,6 @@ APIs, no stored secrets. The only scopes are `read:jira-work` and
 
 ## Status
 
-Built 2026-12-06. Not yet deployed or submitted — see `docs/SETUP.md` for the
-remaining steps. Deadline: **Dec 23, 2026 04:00 CST**.
+Deployed and installed on <https://ruofanliu2026.atlassian.net> (Jira,
+development environment) on 2026-12-15; `forge lint` clean, 31/31 tests
+passing. Codegeist 2026 submission deadline: **Dec 23, 2026 04:00 CST**.

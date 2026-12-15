@@ -1,7 +1,7 @@
 ---
 name: triage-skill
 description: Triage Jira issues, find duplicate issues and report backlog health for a project. Use when a user wants to prioritise an issue, check for duplicates, or understand what in a backlog needs attention.
-allowed-tools: find-duplicates, triage-issue, backlog-health
+allowed-tools: find-duplicates triage-issue backlog-health
 ---
 
 # Jira triage skill
